@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Test Insurance Chat</title>
+  <style>
+    body{font-family:Arial, sans-serif; margin:0; background:#f6f7f9;}
+    .wrap{max-width:900px; margin:20px auto; padding:16px;}
+    .chat{background:#fff; border:1px solid #ddd; border-radius:12px; padding:12px; height:520px; overflow:auto;}
+    .msg{margin:10px 0; line-height:1.35;}
+    .me{color:#111;}
+    .bot{color:#0b5;}
+    .sys{color:#888; font-size:13px;}
+    .row{display:flex; gap:8px; margin-top:10px;}
+    input{flex:1; padding:10px; border-radius:10px; border:1px solid #ccc;}
+    button{padding:10px 14px; border-radius:10px; border:0; background:#2d6cdf; color:#fff; cursor:pointer;}
+    button:disabled{opacity:.6; cursor:not-allowed;}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="sys">
+    API: <span id="apiLabel"></span>
+  </div>
+
+  <div id="chat" class="chat"></div>
+
+  <div class="row">
+    <input id="text" placeholder="Напишите сообщение..." />
+    <button id="send">Отправить</button>
+  </div>
+</div>
+
+<script>
+  // ВАЖНО: сюда вставь URL твоего Dialog API в Яндексе
+  const API_URL = "https://YOUR-DIALOG-CONTAINER.containers.yandexcloud.net/chat";
+  document.getElementById("apiLabel").textContent = API_URL;
+
+  let sessionId = localStorage.getItem("session_id") || crypto.randomUUID();
+  localStorage.setItem("session_id", sessionId);
+
+  const chat = document.getElementById("chat");
+  const text = document.getElementById("text");
+  const sendBtn = document.getElementById("send");
+
+  function add(role, content) {
+    const div = document.createElement("div");
+    div.className = "msg " + (role === "me" ? "me" : "bot");
+    div.textContent = (role === "me" ? "Вы: " : "Бот: ") + content;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  async function send() {
+    const msg = text.value.trim();
+    if (!msg) return;
+    add("me", msg);
+    text.value = "";
+    sendBtn.disabled = true;
+
+    try {
+      const r = await fetch(API_URL, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ session_id: sessionId, message: msg })
+      });
+
+      if (!r.ok) {
+        const t = await r.text();
+        add("bot", `Ошибка API (${r.status}): ${t}`);
+      } else {
+        const data = await r.json();
+        sessionId = data.session_id || sessionId;
+        localStorage.setItem("session_id", sessionId);
+        add("bot", data.reply || "(пустой ответ)");
+      }
+    } catch (e) {
+      add("bot", "Ошибка сети: " + e.message);
+    } finally {
+      sendBtn.disabled = false;
+    }
+  }
+
+  sendBtn.onclick = send;
+  text.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") send();
+  });
+
+  add("bot", "Привет! Я помогу рассчитать стоимость страховки перевозки. Напишите: «хочу оформить страховку».");
+</script>
+</body>
+</html>
