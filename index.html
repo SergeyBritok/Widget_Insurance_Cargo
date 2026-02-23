@@ -3,25 +3,36 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Test Insurance Chat</title>
+  <title>Insurance Cargo Chat (Test Widget)</title>
   <style>
     body{font-family:Arial, sans-serif; margin:0; background:#f6f7f9;}
     .wrap{max-width:900px; margin:20px auto; padding:16px;}
     .chat{background:#fff; border:1px solid #ddd; border-radius:12px; padding:12px; height:520px; overflow:auto;}
-    .msg{margin:10px 0; line-height:1.35;}
+    .msg{margin:10px 0; line-height:1.35; white-space:pre-wrap;}
     .me{color:#111;}
     .bot{color:#0b5;}
-    .sys{color:#888; font-size:13px;}
+    .sys{color:#666; font-size:13px; margin-bottom:8px;}
     .row{display:flex; gap:8px; margin-top:10px;}
     input{flex:1; padding:10px; border-radius:10px; border:1px solid #ccc;}
     button{padding:10px 14px; border-radius:10px; border:0; background:#2d6cdf; color:#fff; cursor:pointer;}
     button:disabled{opacity:.6; cursor:not-allowed;}
+    .chips{display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;}
+    .chip{
+      padding:8px 10px;
+      border-radius:999px;
+      border:1px solid #ccc;
+      background:#fff;
+      color:#111;
+      cursor:pointer;
+    }
+    .chip:hover{background:#f0f0f0;}
+    code{background:#f1f1f1; padding:2px 6px; border-radius:6px;}
   </style>
 </head>
 <body>
 <div class="wrap">
   <div class="sys">
-    API: <span id="apiLabel"></span>
+    Dialog API: <code id="apiLabel"></code>
   </div>
 
   <div id="chat" class="chat"></div>
@@ -30,11 +41,20 @@
     <input id="text" placeholder="Напишите сообщение..." />
     <button id="send">Отправить</button>
   </div>
+
+  <div class="chips">
+    <button class="chip" onclick="quick('консультация')">Консультация</button>
+    <button class="chip" onclick="quick('оформить страховку')">Оформить Страховку</button>
+    <button class="chip" onclick="quick('да')">Да</button>
+    <button class="chip" onclick="quick('нет')">Нет</button>
+    <button class="chip" onclick="resetSession()">Новая сессия</button>
+  </div>
 </div>
 
 <script>
-  // ВАЖНО: сюда вставь URL твоего Dialog API в Яндексе
+  // ВАЖНО: вставь свой URL dialog-service
   const API_URL = "https://bba0n76be79e2v8fs4uh.containers.yandexcloud.net/chat";
+
   document.getElementById("apiLabel").textContent = API_URL;
 
   let sessionId = localStorage.getItem("session_id") || crypto.randomUUID();
@@ -52,6 +72,17 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
+  function resetSession() {
+    sessionId = crypto.randomUUID();
+    localStorage.setItem("session_id", sessionId);
+    add("bot", "Ок, начнем заново. Напишите сообщение.");
+  }
+
+  function quick(t){
+    text.value = t;
+    send();
+  }
+
   async function send() {
     const msg = text.value.trim();
     if (!msg) return;
@@ -66,11 +97,11 @@
         body: JSON.stringify({ session_id: sessionId, message: msg })
       });
 
+      const raw = await r.text();
       if (!r.ok) {
-        const t = await r.text();
-        add("bot", `Ошибка API (${r.status}): ${t}`);
+        add("bot", `Ошибка API (${r.status}): ${raw}`);
       } else {
-        const data = await r.json();
+        const data = JSON.parse(raw);
         sessionId = data.session_id || sessionId;
         localStorage.setItem("session_id", sessionId);
         add("bot", data.reply || "(пустой ответ)");
@@ -87,7 +118,8 @@
     if (e.key === "Enter") send();
   });
 
-  add("bot", "Привет! Я помогу рассчитать стоимость страховки перевозки. Напишите: «хочу оформить страховку».");
+  // стартовое сообщение
+  add("bot", "Привет! Напишите «привет», чтобы начать диалог.");
 </script>
 </body>
 </html>
