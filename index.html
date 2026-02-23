@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Insurance Cargo Chat (Test Widget)</title>
+  <title>Insurance Cargo Chat (Test Widget + Debug)</title>
   <style>
     body{font-family:Arial, sans-serif; margin:0; background:#f6f7f9;}
-    .wrap{max-width:900px; margin:20px auto; padding:16px;}
-    .chat{background:#fff; border:1px solid #ddd; border-radius:12px; padding:12px; height:520px; overflow:auto;}
+    .wrap{max-width:1000px; margin:20px auto; padding:16px;}
+    .top{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;}
+    .sys{color:#666; font-size:13px;}
+    .chat{background:#fff; border:1px solid #ddd; border-radius:12px; padding:12px; height:480px; overflow:auto;}
     .msg{margin:10px 0; line-height:1.35; white-space:pre-wrap;}
     .me{color:#111;}
     .bot{color:#0b5;}
-    .sys{color:#666; font-size:13px; margin-bottom:8px;}
     .row{display:flex; gap:8px; margin-top:10px;}
     input{flex:1; padding:10px; border-radius:10px; border:1px solid #ccc;}
     button{padding:10px 14px; border-radius:10px; border:0; background:#2d6cdf; color:#fff; cursor:pointer;}
@@ -27,12 +28,36 @@
     }
     .chip:hover{background:#f0f0f0;}
     code{background:#f1f1f1; padding:2px 6px; border-radius:6px;}
+
+    .debugWrap{margin-top:12px;}
+    .debugPanel{
+      background:#111;
+      color:#eee;
+      border-radius:12px;
+      padding:12px;
+      border:1px solid #333;
+      max-height:320px;
+      overflow:auto;
+      font-size:12px;
+      white-space:pre-wrap;
+    }
+    .dbgHeader{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:8px 0;}
+    .toggle{display:flex; align-items:center; gap:8px; font-size:13px; color:#333;}
+    .badge{font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid #ccc; background:#fff;}
   </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="sys">
-    Dialog API: <code id="apiLabel"></code>
+  <div class="top">
+    <div class="sys">
+      Dialog API: <code id="apiLabel"></code>
+      <span class="badge" id="stageBadge">stage: -</span>
+    </div>
+
+    <label class="toggle">
+      <input type="checkbox" id="debugToggle" />
+      Debug (показывать LLM / tariff трассировку)
+    </label>
   </div>
 
   <div id="chat" class="chat"></div>
@@ -44,15 +69,23 @@
 
   <div class="chips">
     <button class="chip" onclick="quick('консультация')">Консультация</button>
-    <button class="chip" onclick="quick('оформить страховку')">Оформить Страховку</button>
+    <button class="chip" onclick="quick('оформить страховку')">Оформить страховку</button>
     <button class="chip" onclick="quick('да')">Да</button>
     <button class="chip" onclick="quick('нет')">Нет</button>
     <button class="chip" onclick="resetSession()">Новая сессия</button>
   </div>
+
+  <div class="debugWrap">
+    <div class="dbgHeader">
+      <span class="badge">Последний запрос/ответ</span>
+      <span class="sys">Если debug включён — сервер вернёт блок <code>debug</code>.</span>
+    </div>
+    <div id="debugPanel" class="debugPanel">(debug выключен)</div>
+  </div>
 </div>
 
 <script>
-  // ВАЖНО: вставь свой URL dialog-service
+  // ВАЖНО: поставь свой URL dialog-service /chat
   const API_URL = "https://bba0n76be79e2v8fs4uh.containers.yandexcloud.net/chat";
 
   document.getElementById("apiLabel").textContent = API_URL;
@@ -63,6 +96,9 @@
   const chat = document.getElementById("chat");
   const text = document.getElementById("text");
   const sendBtn = document.getElementById("send");
+  const debugToggle = document.getElementById("debugToggle");
+  const debugPanel = document.getElementById("debugPanel");
+  const stageBadge = document.getElementById("stageBadge");
 
   function add(role, content) {
     const div = document.createElement("div");
@@ -76,11 +112,28 @@
     sessionId = crypto.randomUUID();
     localStorage.setItem("session_id", sessionId);
     add("bot", "Ок, начнем заново. Напишите сообщение.");
+    stageBadge.textContent = "stage: -";
+    debugPanel.textContent = "(новая сессия)";
   }
 
   function quick(t){
     text.value = t;
     send();
+  }
+
+  function pretty(obj){
+    try { return JSON.stringify(obj, null, 2); }
+    catch(e){ return String(obj); }
+  }
+
+  function setDebugContent(reqObj, status, rawText, parsed){
+    const dbg = {
+      request: reqObj,
+      http_status: status,
+      raw_response: rawText,
+      parsed_response: parsed || null,
+    };
+    debugPanel.textContent = pretty(dbg);
   }
 
   async function send() {
@@ -90,24 +143,48 @@
     text.value = "";
     sendBtn.disabled = true;
 
+    const debug = debugToggle.checked === true;
+
+    const reqObj = { session_id: sessionId, message: msg, debug: debug };
+
     try {
       const r = await fetch(API_URL, {
         method: "POST",
         headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({ session_id: sessionId, message: msg })
+        body: JSON.stringify(reqObj)
       });
 
       const raw = await r.text();
+
       if (!r.ok) {
         add("bot", `Ошибка API (${r.status}): ${raw}`);
-      } else {
-        const data = JSON.parse(raw);
-        sessionId = data.session_id || sessionId;
-        localStorage.setItem("session_id", sessionId);
-        add("bot", data.reply || "(пустой ответ)");
+        setDebugContent(reqObj, r.status, raw, null);
+        return;
       }
+
+      let data = null;
+      try { data = JSON.parse(raw); } catch(e) {
+        add("bot", "Ошибка: ответ не JSON");
+        setDebugContent(reqObj, r.status, raw, null);
+        return;
+      }
+
+      sessionId = data.session_id || sessionId;
+      localStorage.setItem("session_id", sessionId);
+
+      if (data.stage) stageBadge.textContent = "stage: " + data.stage;
+
+      add("bot", data.reply || "(пустой ответ)");
+      setDebugContent(reqObj, r.status, raw, data);
+
+      // если debug выключен — панель не нужна
+      if (!debug) {
+        debugPanel.textContent = "(debug выключен — включи переключатель и повтори запрос)";
+      }
+
     } catch (e) {
       add("bot", "Ошибка сети: " + e.message);
+      setDebugContent(reqObj, "NETWORK_ERROR", String(e), null);
     } finally {
       sendBtn.disabled = false;
     }
@@ -118,7 +195,6 @@
     if (e.key === "Enter") send();
   });
 
-  // стартовое сообщение
   add("bot", "Привет! Напишите «привет», чтобы начать диалог.");
 </script>
 </body>
